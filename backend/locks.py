@@ -13,6 +13,14 @@ from db import audit, connect, row_to_dict, rows_to_list
 
 router = APIRouter(prefix="/api/locks", tags=["locks"])
 
+# oreassay-11 单证双行闸案：同封样正式证争用占位键前缀，钉死「单证互斥」。
+SINGLE_CERT_MUTEX_PREFIX = "单证互斥"
+
+
+def single_cert_key(sample_id: int) -> str:
+    """同封样正式证互斥资源键：一启封样一证，键按封样地址级隔离。"""
+    return f"{SINGLE_CERT_MUTEX_PREFIX}:sample:{sample_id}"
+
 
 class LockBody(BaseModel):
     resource_key: str
@@ -34,19 +42,36 @@ def _holder(conn, resource_key: str) -> str | None:
     return row["holder"] if row else None
 
 
+def _new_lock_code(prefix: str) -> str:
+    return f"{prefix}-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+
+
 def try_acquire(conn, resource_key: str, holder: str, reason: str = "") -> bool:
     existing = _holder(conn, resource_key)
     if existing and existing != holder:
         return False
     if existing:
         return True
-    code = f"LK-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
     conn.execute(
         "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
         "VALUES(?,?,?,?,?,?)",
-        (code, resource_key, holder, "acquire", reason, time.time()),
+        (_new_lock_code("LK"), resource_key, holder, "acquire", reason, time.time()),
     )
     return True
+
+
+def persist_contention(resource_key: str, holder: str, reason: str) -> None:
+    """独立短事务持久化争用痕（主事务已回滚后的锁册留痕，输方不持正式占）。
+
+    必须在调用方主事务结束后调用：主事务持写锁期间另开连接写痕会自锁。
+    """
+    with connect() as trace_conn:
+        trace_conn.execute(
+            "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (_new_lock_code("LKC"), resource_key, holder, "contend", reason, time.time()),
+        )
+        trace_conn.commit()
 
 
 def release(conn, resource_key: str, holder: str | None = None) -> None:
@@ -55,11 +80,10 @@ def release(conn, resource_key: str, holder: str | None = None) -> None:
         return
     if holder and cur != holder:
         raise HTTPException(409, "仅持有者方可释放")
-    code = f"LKR-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
     conn.execute(
         "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
         "VALUES(?,?,?,?,?,?)",
-        (code, resource_key, holder or cur, "release", "", time.time()),
+        (_new_lock_code("LKR"), resource_key, holder or cur, "release", "", time.time()),
     )
 
 

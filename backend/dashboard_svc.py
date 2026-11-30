@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from auth import current_user
 from db import PRODUCT_META, connect
 from models import H3_CANDIDATES, SKELETON
+from policies import find_dual_official_samples
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -25,6 +26,12 @@ def dashboard(user=Depends(current_user)):
         official_certs = c(
             "SELECT COUNT(*) FROM grade_certs WHERE cert_kind='official' AND status='active'"
         )
+        # oreassay-11：影子草案单列，绝不并入正式口径（防总览假绿）
+        shadow_certs = c(
+            "SELECT COUNT(*) FROM grade_certs WHERE cert_kind='shadow' AND status='active'"
+        )
+        # 跨表联检：同封样双正式证违例；总览必须显式报红而不是把双证算齐套
+        dual_samples = find_dual_official_samples(conn)
         moisture_locked = c("SELECT COUNT(*) FROM moisture_cuts WHERE status='locked'")
         settle_posted = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='posted'")
         ship_released = c("SELECT COUNT(*) FROM ship_releases WHERE status='released'")
@@ -41,6 +48,10 @@ def dashboard(user=Depends(current_user)):
             "samples_sealed": samples_sealed,
             "samples_draft": samples_draft,
             "official_grade_certs": official_certs,
+            "shadow_grade_drafts": shadow_certs,
+            "single_cert_violations": len(dual_samples),
+            "single_cert_violation_samples": dual_samples,
+            "single_cert_integrity_ok": len(dual_samples) == 0,
             "moisture_locked": moisture_locked,
             "settle_posted": settle_posted,
             "ship_released": ship_released,

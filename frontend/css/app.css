@@ -233,6 +233,29 @@ body {
   color: #d4c4b6;
 }
 .badge.stub { border-color: var(--warn); color: #e0b07a; }
+/* oreassay-11 单证双行闸案：证册单行铁律提示与违例横幅 */
+.guard-banner {
+  border: 1px solid rgba(200, 113, 55, 0.55);
+  background: rgba(200, 113, 55, 0.1);
+  color: #f0d9c4;
+  padding: 0.55rem 0.75rem;
+  margin: 0.5rem 0 0.85rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+.guard-banner.violation {
+  border-color: rgba(196, 95, 82, 0.8);
+  background: rgba(196, 95, 82, 0.14);
+  color: #f2b6ae;
+}
+.guard-banner.clean {
+  border-color: rgba(77, 154, 106, 0.6);
+  background: rgba(77, 154, 106, 0.09);
+  color: #b6ddc3;
+}
+.badge.guard-ok { border-color: rgba(77, 154, 106, 0.7); color: #9ed4b0; }
+.badge.guard-bad { border-color: rgba(196, 95, 82, 0.85); color: #f2b6ae; }
+.badge.guard-shadow { border-color: var(--warn); color: #e0b07a; }
 .stub-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

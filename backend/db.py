@@ -25,9 +25,10 @@ PRODUCT_META = {
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
     return conn
 
 
@@ -102,6 +103,11 @@ CREATE TABLE IF NOT EXISTS grade_certs(
   issued_by TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT ''
 );
+-- oreassay-11 证册单行铁律：一启封样仅一 active 正式证（地址级部分唯一索引）。
+-- shadow 草案与 voided 废证不占名额；同封样禁止两行正式品位证由数据库兜底。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_grade_certs_single_official
+ON grade_certs(sample_id)
+WHERE cert_kind='official' AND status='active';
 CREATE TABLE IF NOT EXISTS moisture_cuts(
   id INTEGER PRIMARY KEY,
   code TEXT UNIQUE NOT NULL,
@@ -414,6 +420,22 @@ def seed(conn: sqlite3.Connection) -> None:
 
 def init_db() -> None:
     with connect() as conn:
+        # oreassay-11 联检：建索引前先查跨表正式证是否已有同封样双行，
+        # 存量库若已脏，显式报错而不是静默建出一个无效册本。
+        has_grade_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='grade_certs'"
+        ).fetchone()
+        if has_grade_table:
+            dup = conn.execute(
+                "SELECT sample_id, COUNT(*) c FROM grade_certs "
+                "WHERE cert_kind='official' AND status='active' "
+                "GROUP BY sample_id HAVING c>1 LIMIT 1"
+            ).fetchone()
+            if dup:
+                raise RuntimeError(
+                    f"证册单行联检失败：封样 {dup['sample_id']} 存在 {dup['c']} 行有效正式证，"
+                    "须先作废至单行方可建立 idx_grade_certs_single_official"
+                )
         conn.executescript(SCHEMA)
         seed(conn)
 

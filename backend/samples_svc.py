@@ -29,7 +29,12 @@ def list_samples(
 ):
     with connect() as conn:
         q = (
-            "SELECT s.*, l.code lot_code FROM sample_seals s "
+            "SELECT s.*, l.code lot_code, "
+            "(SELECT COUNT(*) FROM grade_certs g WHERE g.sample_id=s.id "
+            " AND g.cert_kind='official' AND g.status='active') official_cert_count, "
+            "(SELECT COUNT(*) FROM grade_certs g WHERE g.sample_id=s.id "
+            " AND g.cert_kind='shadow' AND g.status='active') shadow_cert_count "
+            "FROM sample_seals s "
             "JOIN ore_lots l ON l.id=s.lot_id WHERE 1=1"
         )
         args: list = []
@@ -40,20 +45,34 @@ def list_samples(
             q += " AND s.status=?"
             args.append(status)
         q += " ORDER BY s.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        rows = conn.execute(q, args).fetchall()
+        out = []
+        for r in rows:
+            d = row_to_dict(r)
+            # 单证双行闸案：同封样正式证超过一行即违例，封样页须显红
+            d["single_cert_violation"] = d["official_cert_count"] > 1
+            out.append(d)
+        return out
 
 
 @router.get("/{sample_id}")
 def get_sample(sample_id: int, user=Depends(current_user)):
     with connect() as conn:
         row = conn.execute(
-            "SELECT s.*, l.code lot_code FROM sample_seals s "
+            "SELECT s.*, l.code lot_code, "
+            "(SELECT COUNT(*) FROM grade_certs g WHERE g.sample_id=s.id "
+            " AND g.cert_kind='official' AND g.status='active') official_cert_count, "
+            "(SELECT COUNT(*) FROM grade_certs g WHERE g.sample_id=s.id "
+            " AND g.cert_kind='shadow' AND g.status='active') shadow_cert_count "
+            "FROM sample_seals s "
             "JOIN ore_lots l ON l.id=s.lot_id WHERE s.id=?",
             (sample_id,),
         ).fetchone()
         if not row:
             raise HTTPException(404, "矿样不存在")
-        return row_to_dict(row)
+        d = row_to_dict(row)
+        d["single_cert_violation"] = d["official_cert_count"] > 1
+        return d
 
 
 @router.post("")

@@ -82,3 +82,16 @@ python scripts/count_loc.py
 ```
 
 业务源码（py+js+html+css，不含 scripts/vendor）须 ≥3000 行。
+
+## oreassay-11 单证双行闸案（主链路：同封样禁止两行正式品位证）
+
+- **编号**：oreassay-11 · 案签「单证双行闸案」 · 子方向：铁精扣湿交割
+- **铁律**：一启封样仅一正式品位证；化验主管禁止双行入库，第二行须拒写并审计。
+- **甲路径（整笔拒写）**：同封样第二张正式证请求整笔拒写，证册正式行零增回滚，落 `grade.official.deny` 审计痕。
+- **乙路径（影子草案→原子升正）**：第二证意图只落影子草案（`POST /api/grades/shadow`），正式证区零改；裁决后 `POST /api/grades/shadow/{id}/promote` 原子升正（同一行 shadow→official，不增证册行），已有有效正式证时升正拒写。
+- **并发争用**：占位键前缀「单证互斥」（`单证互斥:sample:{sample_id}`），争用输方不写正式占，痕在锁册 `lock_events`（acquire/release/contend）。
+- **地址级兜底**：部分唯一索引 `idx_grade_certs_single_official ON grade_certs(sample_id) WHERE cert_kind='official' AND status='active'`，影子与作废证不占名额；建库前联检存量双正式行。
+- **审计专席**：`GET /api/audit/single-cert-guard` 只核证册单行拒双证（违例、拒写痕、锁册痕、索引在册）。
+- **总览防假绿**：影子草案单列 `shadow_grade_drafts`，双正式违例经 `single_cert_violations` / `single_cert_integrity_ok` 显式报红，不把双证当齐套。
+- **三轨测光**：`tests/feat_dual_grade_write.py`（甲）、`tests/feat_dual_grade_mirage.py`（乙）、`tests/feat_dual_grade_race.py`（并发+索引）；双会话压测脚本 `scripts/race_dual_grade_seal.py`（`python -I scripts/race_dual_grade_seal.py`）。
+- **收工五页**：品位证页、封样页、化验页、总览页、矿批页均显单证闸状态；登录账号与会话机制不变。

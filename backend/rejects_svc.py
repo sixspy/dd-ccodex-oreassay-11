@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
+from locks import release, single_cert_key
 
 router = APIRouter(prefix="/api/rejects", tags=["rejects"])
 
@@ -51,6 +52,8 @@ def reject_reassay(body: RejectBody, user=Depends(require_roles("assayer", "admi
                 "UPDATE grade_certs SET status='voided', cert_kind='voided' WHERE id=?",
                 (cert["id"],),
             )
+            # 正式证作废即腾出单证互斥占位，裁决换发可再持单行正式证
+            release(conn, single_cert_key(body.sample_id), user["username"])
             record_change(
                 conn,
                 "grade_certs",
